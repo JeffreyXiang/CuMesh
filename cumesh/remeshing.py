@@ -144,6 +144,8 @@ def remesh_narrow_band_dc(
     # 4. Prepare Data for Dual Contouring
     # -------------------------------------------------------------------------
     Nvox = coords.shape[0]
+    # Refinement work arrays are dead after the final sparse grid is chosen.
+    del pts, distances, subdiv_mask
     
     # 4.1 Insert Active Voxels into Hashmap
     hashmap_vox = _init_hashmap(resolution, 2 * Nvox, device)
@@ -184,6 +186,11 @@ def remesh_narrow_band_dc(
         *hashmap_vert, coords, distances_vert, resolution + 1, resolution + 1, resolution + 1
     )
     
+    # Only voxel coordinates, dual vertices and intersection directions remain
+    # necessary for topology; free the vertex lookup and distance work arrays.
+    del hashmap_vert, grid_verts, pts_vert, distances_vert
+    torch.cuda.empty_cache()
+
     # -------------------------------------------------------------------------
     # 6. Topology Generation (Connectivity)
     # -------------------------------------------------------------------------
@@ -191,6 +198,7 @@ def remesh_narrow_band_dc(
     edge_neighbor_voxel = coords.reshape(Nvox, 1, 1, 3) + remesh_narrow_band_dc.edge_neighbor_voxel_offset      # (N, 3, 4, 3)
     connected_voxel = edge_neighbor_voxel[intersected != 0]                           # (M, 4, 3)
     intersected = intersected[intersected != 0]                                       # (M,)
+    del edge_neighbor_voxel
     M = connected_voxel.shape[0]
     connected_voxel_hash_key = torch.cat([
         torch.zeros((M * 4, 1), dtype=torch.int, device=coords.device),
@@ -201,6 +209,9 @@ def remesh_narrow_band_dc(
     quad_indices = connected_voxel_indices[connected_voxel_valid].int()                             # (L, 4)
     intersected_dir = intersected[connected_voxel_valid].int()
     L = quad_indices.shape[0]
+    del connected_voxel, connected_voxel_hash_key, connected_voxel_indices
+    del connected_voxel_valid, hashmap_vox, coords, intersected
+    torch.cuda.empty_cache()
     
     # Remove unreferenced vertices
     unique_verts = torch.unique(quad_indices.reshape(-1))
@@ -208,6 +219,7 @@ def remesh_narrow_band_dc(
     vert_map = torch.zeros((Nvox,), dtype=torch.int32, device=device)
     vert_map[unique_verts] = torch.arange(unique_verts.shape[0], dtype=torch.int32, device=device)
     quad_indices = vert_map[quad_indices]
+    del unique_verts, vert_map
     
     # Construct triangles
     mesh_vertices = (dual_verts / resolution - 0.5) * scale + center
@@ -220,6 +232,7 @@ def remesh_narrow_band_dc(
     normals0 = torch.cross(mesh_vertices[atempt_triangles_0[:, 1]] - mesh_vertices[atempt_triangles_0[:, 0]], mesh_vertices[atempt_triangles_0[:, 2]] - mesh_vertices[atempt_triangles_0[:, 0]])
     normals1 = torch.cross(mesh_vertices[atempt_triangles_0[:, 2]] - mesh_vertices[atempt_triangles_0[:, 1]], mesh_vertices[atempt_triangles_0[:, 3]] - mesh_vertices[atempt_triangles_0[:, 1]])
     align0 = (normals0 * normals1).sum(dim=1).abs()
+    del normals0, normals1
     # if split 2
     atempt_triangles_1 = torch.where(
         (intersected_dir == 1).unsqueeze(1),
