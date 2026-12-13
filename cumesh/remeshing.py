@@ -217,20 +217,30 @@ def remesh_narrow_band_dc(
         quad_indices[:, remesh_narrow_band_dc.quad_split_1_p],
         quad_indices[:, remesh_narrow_band_dc.quad_split_1_n]
     )
-    normals0 = torch.cross(mesh_vertices[atempt_triangles_0[:, 1]] - mesh_vertices[atempt_triangles_0[:, 0]], mesh_vertices[atempt_triangles_0[:, 2]] - mesh_vertices[atempt_triangles_0[:, 0]])
-    normals1 = torch.cross(mesh_vertices[atempt_triangles_0[:, 2]] - mesh_vertices[atempt_triangles_0[:, 1]], mesh_vertices[atempt_triangles_0[:, 3]] - mesh_vertices[atempt_triangles_0[:, 1]])
-    align0 = (normals0 * normals1).sum(dim=1).abs()
+    normals0 = torch.linalg.cross(mesh_vertices[atempt_triangles_0[:, 1]] - mesh_vertices[atempt_triangles_0[:, 0]], mesh_vertices[atempt_triangles_0[:, 2]] - mesh_vertices[atempt_triangles_0[:, 0]])
+    normals1 = torch.linalg.cross(mesh_vertices[atempt_triangles_0[:, 4]] - mesh_vertices[atempt_triangles_0[:, 3]], mesh_vertices[atempt_triangles_0[:, 5]] - mesh_vertices[atempt_triangles_0[:, 3]])
+    len0a, len0b = normals0.norm(dim=1), normals1.norm(dim=1)
+    align0 = torch.where(
+        (len0a > 1e-12) & (len0b > 1e-12),
+        ((normals0 / len0a.clamp_min(1e-12).unsqueeze(1)) * (normals1 / len0b.clamp_min(1e-12).unsqueeze(1))).sum(dim=1),
+        torch.full_like(len0a, -2.0),
+    )
     # if split 2
     atempt_triangles_1 = torch.where(
         (intersected_dir == 1).unsqueeze(1),
         quad_indices[:, remesh_narrow_band_dc.quad_split_2_p],
         quad_indices[:, remesh_narrow_band_dc.quad_split_2_n]
     )
-    normals0 = torch.cross(mesh_vertices[atempt_triangles_1[:, 1]] - mesh_vertices[atempt_triangles_1[:, 0]], mesh_vertices[atempt_triangles_1[:, 2]] - mesh_vertices[atempt_triangles_1[:, 0]])
-    normals1 = torch.cross(mesh_vertices[atempt_triangles_1[:, 2]] - mesh_vertices[atempt_triangles_1[:, 1]], mesh_vertices[atempt_triangles_1[:, 3]] - mesh_vertices[atempt_triangles_1[:, 1]])
-    align1 = (normals0 * normals1).sum(dim=1).abs()
+    normals0 = torch.linalg.cross(mesh_vertices[atempt_triangles_1[:, 1]] - mesh_vertices[atempt_triangles_1[:, 0]], mesh_vertices[atempt_triangles_1[:, 2]] - mesh_vertices[atempt_triangles_1[:, 0]])
+    normals1 = torch.linalg.cross(mesh_vertices[atempt_triangles_1[:, 4]] - mesh_vertices[atempt_triangles_1[:, 3]], mesh_vertices[atempt_triangles_1[:, 5]] - mesh_vertices[atempt_triangles_1[:, 3]])
+    len1a, len1b = normals0.norm(dim=1), normals1.norm(dim=1)
+    align1 = torch.where(
+        (len1a > 1e-12) & (len1b > 1e-12),
+        ((normals0 / len1a.clamp_min(1e-12).unsqueeze(1)) * (normals1 / len1b.clamp_min(1e-12).unsqueeze(1))).sum(dim=1),
+        torch.full_like(len1a, -2.0),
+    )
     # select split
-    mesh_triangles = torch.where((align0 > align1).unsqueeze(1), atempt_triangles_0, atempt_triangles_1).reshape(-1, 3)
+    mesh_triangles = torch.where((align0 >= align1).unsqueeze(1), atempt_triangles_0, atempt_triangles_1).reshape(-1, 3)
         
     # --------------------------------------------------------------------------
     # 8. Optional: Project back to exact surface
